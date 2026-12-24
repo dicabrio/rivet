@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet, a friendly Git client for the Mac</title>
+<meta name="description" content="See what changed, save it step by step, and share it. Rivet is a Git client for Macs with Apple Silicon.">
+<meta property="og:title" content="Rivet, a friendly Git client for the Mac">
+<meta property="og:description" content="See what changed, save it step by step, and share it.">
+<meta property="og:image" content="https://dicabrio.github.io/rivet/icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="sora.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Sora; src: url(sora.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
+:root { --ink: #15171b; --steel: #30343c; --zinc: #a1a7b2; --paper: #ebedf0; --copper: #e87943; --step: clamp(16px, 6vw, 96px); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.6 Sora, system-ui, sans-serif; }
+img { display: block; width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--copper); outline-offset: 3px; }
+h1, h2 { margin: 0; font-weight: 600; letter-spacing: -.04em; line-height: 1.08; text-wrap: balance; }
+h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); }
+p { margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
+
+/* The logo as a page: two plates, shifted, held by one rivet on the seam. */
+.plate { position: relative; }
+.top { margin-right: var(--step); padding: clamp(24px, 4vw, 48px); padding-bottom: 104px; background: var(--ink); color: var(--paper); border-top-left-radius: clamp(36px, 7vw, 88px); }
+.shot { margin-left: var(--step); }
+.shot img { border-bottom-right-radius: clamp(20px, 7vw, 88px); }
+.rivet { position: absolute; z-index: 1; left: 56%; top: 0; width: 76px; height: 76px; margin: -38px; border-radius: 50%; background: var(--copper); box-shadow: 0 0 0 14px var(--paper); }
+.brand { display: flex; align-items: center; gap: 12px; padding-left: clamp(8px, 2vw, 24px); font-size: 1.75rem; font-weight: 600; letter-spacing: -.045em; line-height: 1; }
+.brand svg { width: 32px; height: 32px; }
+.pitch { max-width: 760px; padding: clamp(56px, 9vw, 112px) 0 0 clamp(8px, 2vw, 24px); }
+h1 { font-size: clamp(2.5rem, 7vw, 5rem); }
+.pitch p { max-width: 34em; margin-top: 24px; color: var(--zinc); font-size: 1.1875rem; }
+.button { display: inline-block; margin-top: 36px; padding: 16px 28px; border-radius: 8px; background: var(--copper); color: var(--ink); font-weight: 600; text-decoration: none; }
+.button:hover { background: #f29062; }
+.pitch .small { margin-top: 16px; font-size: .9375rem; }
+
+.part { display: grid; grid-template-columns: 1fr 2fr; gap: clamp(24px, 5vw, 72px); align-items: center; margin-top: clamp(80px, 12vw, 152px); }
+.part p, .more p { margin-top: 16px; color: var(--steel); }
+.part img { border-radius: 10px; }
+.flip { grid-template-columns: 2fr 1fr; }
+.flip > div { order: 1; }
+.more { display: grid; grid-template-columns: 1fr 2fr; gap: 40px clamp(24px, 5vw, 72px); margin-top: clamp(80px, 12vw, 152px); }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 40px; margin: 0; }
+dt { font-weight: 600; }
+dd { margin: 4px 0 0; color: var(--steel); }
+ol { margin: 0; padding-left: 1.4em; }
+li { padding-left: 8px; }
+li + li { margin-top: 16px; }
+li::marker { font-weight: 600; }
+footer { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: clamp(80px, 12vw, 152px); padding: 24px 0; }
+
+@media (max-width: 800px) {
+  .wrap { padding: 12px; }
+  .part, .more, dl { grid-template-columns: 1fr; }
+  .flip > div { order: 0; }
+  .rivet { width: 48px; height: 48px; margin: -24px; box-shadow: 0 0 0 9px var(--paper); }
+  .top { padding-bottom: 72px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rivet { animation: set .45s .25s cubic-bezier(.3, 1.5, .6, 1) backwards; }
+  @keyframes set { from { transform: scale(0); } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <main>
+    <div class="plate top">
+      <div class="brand">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><path fill="currentColor" d="M28 0H112V49.4A52 52 0 0 0 49.4 112H0V28A28 28 0 0 1 28 0ZM172 200H88V150.6A52 52 0 0 0 150.6 88H200V172A28 28 0 0 1 172 200Z"/><circle cx="100" cy="100" r="38" fill="#e87943"/></svg>
+        rivet
+      </div>
+      <div class="pitch">
+        <h1>Git. Solid by design.</h1>
+        <p>Rivet is a friendly Git client for the Mac. See what changed, save it step by step, and share it.</p>
+        <a class="button" href="https://github.com/dicabrio/rivet/releases/latest">Download for Mac</a>
+        <p class="small">For Macs with Apple Silicon. The download is on GitHub.</p>
+      </div>
+    </div>
+    <div class="plate shot">
+      <span class="rivet"></span>
+      <img src="history.webp" width="2000" height="1254" alt="Rivet showing the history of a project: every branch drawn as a coloured line beside its commits.">
+    </div>
+
+    <section class="part">
+      <div>
+        <h2>Commit the part that's ready</h2>
+        <p>Read your changes line by line, with the exact words that differ marked. Stage a whole file or a single chunk, and leave the rest for later.</p>
+      </div>
+      <img src="changes.webp" width="1800" height="1129" loading="lazy" alt="The changes in a style sheet, with buttons to stage or discard one chunk.">
+    </section>
+
+    <section class="part flip">
+      <div>
+        <h2>Merge without the manual</h2>
+        <p>Rivet says what an action will do before it does it, in plain words. If two changes collide, it walks you through the conflict.</p>
+      </div>
+      <img src="merge.webp" width="1800" height="1129" loading="lazy" alt="The merge window, which says: Brings another branch's work into main.">
+    </section>
+
+    <section class="more">
+      <h2>Also on board</h2>
+      <dl>
+        <div><dt>Stashes</dt><dd>Set unfinished work aside and bring it back when you need it.</dd></div>
+        <div><dt>Pull requests</dt><dd>Read and create them on GitHub. Your access token stays in the Mac's keychain.</dd></div>
+        <div><dt>Branches review</dt><dd>Find the branches that are merged or haven't moved for months.</dd></div>
+        <div><dt>Reflog</dt><dd>Look up where a branch was before, even after a reset.</dd></div>
+        <div><dt>Quick actions</dt><dd>Press Shift-Command-A and type what you want to do.</dd></div>
+        <div><dt>Practice project</dt><dd>Try everything in a small made-up project where nothing can go wrong.</dd></div>
+      </dl>
+    </section>
+
+    <section class="more">
+      <h2>Install Rivet</h2>
+      <ol>
+        <li><a href="https://github.com/dicabrio/rivet/releases/latest">Download the zip from GitHub</a>, unzip it and move Rivet to Applications.</li>
+        <li>Open Rivet. macOS blocks it the first time, because Apple hasn't notarized the app.</li>
+        <li>Go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</li>
+      </ol>
+    </section>
+  </main>
+  <footer><a href="https://github.com/dicabrio/rivet">Source code</a><a href="https://github.com/dicabrio/rivet/releases">All releases</a><a href="https://github.com/dicabrio/rivet/issues">Report a problem</a></footer>
+</div>
+</body>
+</html>

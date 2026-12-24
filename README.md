@@ -2,7 +2,7 @@
 
 # Rivet
 
-Git. Solid by design. A friendly Git client for the Mac.
+Git. Solid by design. A friendly Git client for the Mac. See the [website](https://dicabrio.github.io/rivet/).
 
 ## Install
 
