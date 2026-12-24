@@ -12,7 +12,7 @@
 <link rel="preload" href="sora.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face { font-family: Sora; src: url(sora.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
-:root { --ink: #15171b; --steel: #30343c; --zinc: #a1a7b2; --paper: #ebedf0; --copper: #e87943; --step: clamp(16px, 6vw, 96px); }
+:root { --ink: #15171b; --steel: #30343c; --zinc: #a1a7b2; --paper: #ebedf0; --copper: #e87943; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.6 Sora, system-ui, sans-serif; }
 img { display: block; width: 100%; height: auto; }
@@ -23,10 +23,9 @@ h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); }
 p { margin: 0; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
 
-/* The logo as a page: two plates, shifted, held by one rivet on the seam. */
+/* The logo as a page: two plates held by one rivet on the seam. */
 .plate { position: relative; }
-.top { margin-right: var(--step); padding: clamp(24px, 4vw, 48px); padding-bottom: 104px; background: var(--ink); color: var(--paper); border-top-left-radius: clamp(36px, 7vw, 88px); }
-.shot { margin-left: var(--step); }
+.top { padding: clamp(24px, 4vw, 48px); padding-bottom: 104px; background: var(--ink); color: var(--paper); border-top-left-radius: clamp(36px, 7vw, 88px); }
 .shot img { border-bottom-right-radius: clamp(20px, 7vw, 88px); }
 .rivet { position: absolute; z-index: 1; left: 56%; top: 0; width: 76px; height: 76px; margin: -38px; border-radius: 50%; background: var(--copper); box-shadow: 0 0 0 14px var(--paper); }
 .brand { display: flex; align-items: center; gap: 12px; padding-left: clamp(8px, 2vw, 24px); font-size: 1.75rem; font-weight: 600; letter-spacing: -.045em; line-height: 1; }
