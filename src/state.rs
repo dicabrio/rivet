@@ -175,6 +175,10 @@ impl Repo {
     pub fn local(&self, name: &str) -> Option<&Branch> {
         self.refs.locals.iter().find(|b| b.name == name)
     }
+    /// The other worktree in which this branch is checked out. Git allows a branch in only one at a time.
+    pub fn elsewhere(&self, branch: &str) -> Option<&Worktree> {
+        self.refs.worktrees.iter().find(|w| !w.here && w.branch.as_deref() == Some(branch))
+    }
     pub fn head_branch(&self) -> Option<&Branch> {
         self.status.branch.as_ref().and_then(|b| self.local(b))
     }
@@ -309,6 +313,7 @@ pub enum Action {
     Sync,
     AddRemote,
     NewBranch,
+    NewWorktree,
     NewTag,
     CreatePull,
     Checkout,
@@ -377,6 +382,7 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuRow>)> {
         Some((ForcePush, "Force Push with Lease…", "ctrl+cmd+U")),
         None,
         Some((NewBranch, "New Branch…", "cmd+B")),
+        Some((NewWorktree, "New Worktree…", "")),
         Some((NewTag, "New Tag…", "shift+cmd+T")),
         Some((AddRemote, "Add New Remote…", "")),
         Some((CreatePull, "Create Pull Request…", "ctrl+cmd+P")),
@@ -436,6 +442,8 @@ pub fn explain(e: &str) -> String {
         "Both you and the server have new commits. Use Pull… and choose whether to merge or rebase."
     } else if has(&["nothing to commit"]) {
         "There is nothing to commit."
+    } else if has(&["used by worktree", "already checked out at"]) {
+        "This branch is open in another worktree, and Git allows a branch in only one at a time."
     } else if has(&["index.lock"]) {
         "Another Git program is working in this project right now. Try again in a moment."
     } else {

@@ -1214,7 +1214,7 @@ fn review(app: &App, r: &mut Repo, ui: &mut Ui, s: &Settings, later: &mut Later)
                     let v = View::History(Some(format!("refs/heads/{}", b.name)));
                     then(later, move |a| a.go(v));
                 }
-                branch_menu(ui, b, &head, mark.pinned.contains(&b.name), archived(b), later);
+                branch_menu(ui, b, &head, mark.pinned.contains(&b.name), archived(b), r.elsewhere(&b.name), later);
             });
         }
     });

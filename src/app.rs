@@ -95,6 +95,9 @@ pub struct App {
     pub repo_filter: String,
     pub repo_sel: Option<String>,
     pub git_version: String,
+    /// A newer Rivet that can be downloaded.
+    pub update: Option<String>,
+    update_asked: Option<Instant>,
     pub focus_find: bool,
     drafts: HashMap<String, (String, String)>,
     /// Taking a picture: no network, nothing saved.
@@ -131,6 +134,8 @@ impl App {
             repo_filter: String::new(),
             repo_sel: None,
             git_version: String::new(),
+            update: None,
+            update_asked: None,
             focus_find: false,
             drafts: HashMap::new(),
             still,
@@ -202,6 +207,10 @@ impl App {
         if came_back {
             self.refresh(true);
         }
+        if self.update_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(3600)) {
+            self.update_asked = Some(Instant::now());
+            self.look_for_update();
+        }
         let every = self.store.settings.auto_fetch_secs;
         let Some(r) = &self.repo else { return };
         if r.loaded && !r.refs.remotes.is_empty() && every > 0 && r.fetched.elapsed().as_secs() >= every && self.running.is_none() {
@@ -219,6 +228,18 @@ impl App {
             self.refresh(false);
         }
         self.ctx.request_repaint_after(if focused { wait } else { Duration::from_secs(30) });
+    }
+
+    /// Quiet when it fails: being offline is no reason to bother anyone, and it asks again in an hour.
+    fn look_for_update(&self) {
+        self.spawn(|| {
+            let found = crate::hosting::new_version();
+            Box::new(move |a| {
+                if let Ok(v) = found {
+                    a.update = v;
+                }
+            })
+        });
     }
 
     pub fn say(&mut self, s: impl Into<String>) {

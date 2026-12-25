@@ -327,8 +327,54 @@ pub struct Branch {
     pub merged: bool,
 }
 
+/// A folder in which the project is checked out: the main one, or one added with `git worktree`.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Worktree {
+    pub path: String,
+    pub hash: String,
+    /// None when no branch is checked out there.
+    pub branch: Option<String>,
+    /// The first one, which holds the project itself and can't be removed.
+    pub main: bool,
+    /// The one that is open in the window.
+    pub here: bool,
+    pub locked: Option<String>,
+    pub missing: bool,
+}
+
+impl Worktree {
+    pub fn name(&self) -> String {
+        Path::new(&self.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.path.clone())
+    }
+}
+
+/// Reads `git worktree list --porcelain`. A bare project has no files to open, so it is left out.
+fn parse_worktrees(s: &str) -> Vec<Worktree> {
+    let mut v = vec![];
+    for (i, block) in s.split("\n\n").enumerate() {
+        let mut w = Worktree { main: i == 0, ..Default::default() };
+        let mut bare = false;
+        for l in block.lines() {
+            let (k, x) = l.split_once(' ').unwrap_or((l, ""));
+            match k {
+                "worktree" => w.path = x.into(),
+                "HEAD" => w.hash = x.into(),
+                "branch" => w.branch = Some(x.strip_prefix("refs/heads/").unwrap_or(x).into()),
+                "locked" => w.locked = Some(x.into()),
+                "bare" => bare = true,
+                _ => {}
+            }
+        }
+        if !w.path.is_empty() && !bare {
+            v.push(w);
+        }
+    }
+    v
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Refs {
+    pub worktrees: Vec<Worktree>,
     pub locals: Vec<Branch>,
     /// remote name -> its branches (names without the remote)
     pub remotes: Vec<(String, String, Vec<Branch>)>,
@@ -363,6 +409,34 @@ fn parse_track(s: &str) -> (usize, usize, bool) {
 }
 
 impl Git {
+    pub fn worktrees(&self) -> Res<Vec<Worktree>> {
+        let mut v = parse_worktrees(&self.text(&["worktree", "list", "--porcelain"])?);
+        let here = self.dir.canonicalize().ok();
+        for w in &mut v {
+            match Path::new(&w.path).canonicalize() {
+                Ok(p) => {
+                    w.here = here.as_ref() == Some(&p);
+                    w.path = p.to_string_lossy().to_string();
+                }
+                Err(_) => w.missing = true,
+            }
+        }
+        Ok(v)
+    }
+
+    /// What would be lost with a worktree: files that aren't committed, and commits no branch or tag holds.
+    pub fn only_in(&self, w: &Worktree) -> Res<(usize, usize)> {
+        let files = if w.missing { 0 } else { Git::new(self.bin.clone(), &w.path).status()?.files.len() };
+        // The commits are in the project itself, so they can be counted when the folder is gone too.
+        let commits = if w.branch.is_some() {
+            0
+        } else {
+            let n = self.text(&["rev-list", "--count", &w.hash, "--not", "--branches", "--remotes", "--tags"])?;
+            n.parse().map_err(|_| n)?
+        };
+        Ok((files, commits))
+    }
+
     pub fn refs(&self) -> Res<Refs> {
         let fmt = "--format=%(refname)%1f%(objectname)%1f%(*objectname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(creatordate:unix)%1f%(HEAD)%1f%(authorname)%1f%(contents:subject)%1f%(symref)";
         let out = self.text(&["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
@@ -370,7 +444,7 @@ impl Git {
         for r in self.text(&["remote"])?.lines() {
             names.push((r.to_string(), self.text(&["remote", "get-url", r]).unwrap_or_default()));
         }
-        let mut refs = Refs { remotes: names.iter().map(|(n, u)| (n.clone(), u.clone(), vec![])).collect(), ..Default::default() };
+        let mut refs = Refs { remotes: names.iter().map(|(n, u)| (n.clone(), u.clone(), vec![])).collect(), worktrees: self.worktrees().unwrap_or_default(), ..Default::default() };
         let mut remote_head = None;
         for line in out.lines() {
             let f: Vec<&str> = line.split('\u{1f}').collect();
@@ -1466,6 +1540,14 @@ pub fn make_practice(bin: &Path, parent: &Path) -> Res<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_list_of_worktrees() {
+        let v = parse_worktrees("worktree /a/my app\nHEAD 11\nbranch refs/heads/main\n\nworktree /a/two\nHEAD 22\nbranch refs/heads/x/y\nlocked on a stick\n\nworktree /a/three\nHEAD 33\ndetached\nprunable gone\n");
+        let short: Vec<_> = v.iter().map(|w| (w.name(), w.branch.as_deref(), w.main, w.locked.as_deref())).collect();
+        assert_eq!(short, [("my app".into(), Some("main"), true, None), ("two".into(), Some("x/y"), false, Some("on a stick")), ("three".into(), None, false, None)]);
+        assert!(parse_worktrees("worktree /a/b.git\nbare\n\nworktree /a/c\nHEAD 1\nlocked\n").iter().all(|w| !w.main && w.locked.as_deref() == Some("")));
+    }
 
     fn temp(name: &str) -> PathBuf {
         // A fresh folder inside the build folder each time; nothing is ever removed elsewhere.

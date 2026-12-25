@@ -306,6 +306,9 @@ impl App {
     }
 
     pub fn checkout_branch(&mut self, name: &str) {
+        if let Some(w) = self.repo.as_ref().and_then(|r| r.elsewhere(name)).cloned() {
+            return self.open_worktree(&w);
+        }
         self.switch(&format!("Check out {name}"), vec!["switch".into(), name.into()]);
     }
 
@@ -360,6 +363,160 @@ impl App {
         });
         let clean = self.store.settings.clean_names;
         self.form = Some(form.clean(clean).check(move |v| check_new_branch(&v.text("name"), &locals).err()));
+    }
+
+    // ------------------------------------------------------------ worktrees
+
+    pub fn open_worktree(&mut self, w: &Worktree) {
+        if w.missing {
+            let t = format!("The folder of the worktree \"{}\" isn't there. It may have been moved or deleted. If you don't need it any more, right-click it in the sidebar and choose Remove.", w.name());
+            return self.message("Worktree not found", &t, &w.path);
+        }
+        self.open_repo(&w.path);
+    }
+
+    pub fn worktree_form(&mut self, start: Option<&str>) {
+        let Some(r) = &self.repo else { return };
+        if r.status.oid.is_none() {
+            return self.message("Nothing to check out", "Make a first commit; after that you can add worktrees.", "");
+        }
+        let (locals, trees) = (r.refs.locals.clone(), r.refs.worktrees.clone());
+        let home = Path::new(trees.iter().find(|w| w.main).map(|w| &w.path).unwrap_or(&r.path)).to_path_buf();
+        let project = home.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let mut revs = self.rev_names();
+        let start = start.map(nice).unwrap_or_else(|| "HEAD".into());
+        if !revs.contains(&start) {
+            revs.insert(0, start.clone());
+        }
+        let f = vec![
+            choice("from", "Branch or revision", revs, &start),
+            text("name", "New branch from there", "", "Leave empty to use the branch itself"),
+            check("detach", "Without a branch, only to look around", false),
+            Field::Folder { key: "dir", label: "Save in".into(), value: home.parent().unwrap_or(&home).to_string_lossy().to_string() },
+            text("folder", "Folder name", "", "Named after the project and the branch"),
+        ];
+        let target = move |v: &Values| {
+            let (n, b) = (v.text("folder"), v.text("name"));
+            let b = if b.is_empty() { v.text("from") } else { b };
+            Path::new(&v.text("dir")).join(if n.is_empty() { format!("{project}-{}", b.replace('/', "-")) } else { n })
+        };
+        let target2 = target.clone();
+        let t = "A worktree is a second folder of the same project, so you can work on two branches side by side.";
+        let form = Form::new("New worktree", t, "Create Worktree", f, move |a, v| {
+            let (from, name, to) = (v.text("from"), v.text("name"), target(&v).to_string_lossy().to_string());
+            let to2 = to.clone();
+            let mut args = vec!["worktree".to_string(), "add".into()];
+            if v.on("detach") {
+                args.push("--detach".into());
+            } else if !name.is_empty() {
+                args.extend(["-b".into(), name, "--no-track".into()]);
+            }
+            args.extend([to, from]);
+            a.op(
+                "New worktree",
+                false,
+                move |g, c| c.run(g, &refs_of(&args)),
+                Some(Box::new(move |a, r| {
+                    if r.is_ok() {
+                        a.open_repo(&to2);
+                    }
+                    false
+                })),
+            );
+        });
+        let clean = self.store.settings.clean_names;
+        self.form = Some(form.clean(clean).check(move |v| {
+            let (from, name, folder, dir) = (v.text("from"), v.text("name"), v.text("folder"), v.text("dir"));
+            if v.on("detach") {
+                if !name.is_empty() {
+                    return Some("Choose one: a new branch, or no branch.".into());
+                }
+            } else if !name.is_empty() {
+                if let Err(e) = check_new_branch(&name, &locals) {
+                    return Some(e);
+                }
+            } else if !locals.iter().any(|b| b.name == from) {
+                return Some("Enter a name for the new branch, or choose to go without one.".into());
+            } else if let Some(w) = trees.iter().find(|w| w.branch.as_ref() == Some(&from)) {
+                return Some(format!("\"{from}\" is already open in \"{}\". Enter a name for a new branch.", w.name()));
+            }
+            if folder.contains('/') || folder == "." || folder == ".." {
+                return Some("Give the folder a simple name.".into());
+            }
+            let Some(real) = Path::new(&dir).canonicalize().ok().filter(|p| p.is_dir() && Path::new(&dir).is_absolute()) else {
+                return Some("The folder to save in doesn't exist.".into());
+            };
+            if trees.iter().any(|w| real.starts_with(&w.path)) {
+                return Some("Choose a folder outside the project.".into());
+            }
+            let p = target2(v);
+            p.symlink_metadata().is_ok().then(|| format!("\"{}\" already exists there.", p.file_name().unwrap_or_default().to_string_lossy()))
+        }));
+    }
+
+    /// Looks first at what would be lost, then asks.
+    pub fn remove_worktree(&mut self, w: &Worktree) {
+        if let Some(why) = &w.locked {
+            let t = format!("Someone locked \"{}\" so it isn't removed by accident. Unlock it in Terminal first.", w.name());
+            let why = if why.is_empty() { String::new() } else { format!("Reason: {why}\n") };
+            return self.message("This worktree is locked", &t, &format!("{why}git worktree unlock \"{}\"", w.path));
+        }
+        let w = w.clone();
+        self.spawn_repo(
+            {
+                let w = w.clone();
+                move |g| g.only_in(&w)
+            },
+            move |a, lost| match lost {
+                Ok((files, commits)) => a.ask_remove_worktree(w, files, commits),
+                Err(e) => a.message("This worktree can't be read", "Rivet can't tell whether there is work in it that would be lost, so it was kept.", &e),
+            },
+        );
+    }
+
+    fn ask_remove_worktree(&mut self, w: Worktree, files: usize, commits: usize) {
+        let many = |n: usize, one: &str, more: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {more}") };
+        let mut t = if w.missing {
+            "Its folder is already gone. Git will forget about it.".to_string()
+        } else {
+            "Its folder is deleted from this computer, also the files in it that Git ignores.".to_string()
+        };
+        if let Some(b) = &w.branch {
+            t += &format!(" The branch \"{b}\" stays.");
+        }
+        let mut lost = vec![];
+        if files > 0 {
+            lost.push(many(files, "file with changes that aren't committed", "files with changes that aren't committed"));
+        }
+        if commits > 0 {
+            lost.push(many(commits, "commit that no branch holds", "commits that no branch holds"));
+        }
+        let lost = lost.join(" and ");
+        let f = if lost.is_empty() { vec![] } else { vec![check("force", &format!("Also throw away {lost}"), false)] };
+        let path = w.path.clone();
+        let mut form = Form::new(&format!("Remove the worktree \"{}\"?", w.name()), &t, "Remove", f, move |a, v| {
+            let mut args = vec!["worktree".to_string(), "remove".into()];
+            // Without this Git refuses when work was added since we looked.
+            if v.on("force") {
+                args.push("--force".into());
+            }
+            args.push(path.clone());
+            a.op(
+                "Remove worktree",
+                false,
+                move |g, c| c.run(g, &refs_of(&args)),
+                Some(Box::new(move |a, r| {
+                    if r.is_ok() {
+                        a.store.bookmarks.retain(|b| b.path != path);
+                        a.store.save();
+                    }
+                    false
+                })),
+            );
+        });
+        form.detail = w.path;
+        let form = form.danger();
+        self.form = Some(if lost.is_empty() { form } else { form.check(|v| (!v.on("force")).then(|| "There is work in it that exists nowhere else.".into())) });
     }
 
     pub fn tag_form(&mut self, start: Option<&str>) {
@@ -425,6 +582,11 @@ impl App {
         let list: Vec<Branch> = r.refs.locals.iter().filter(|b| names.contains(&b.name) && !b.head).cloned().collect();
         if list.is_empty() {
             return self.message("This branch is in use", "You are on this branch right now. Switch to another one first, then delete it.", "");
+        }
+        if let Some((b, w)) = list.iter().find_map(|b| r.elsewhere(&b.name).map(|w| (b, w))) {
+            let t = format!("\"{}\" is open in the worktree \"{}\". Remove that worktree first, then delete the branch.", b.name, w.name());
+            let path = w.path.clone();
+            return self.message("This branch is in use", &t, &path);
         }
         let title = if list.len() == 1 { format!("Delete \"{}\"?", list[0].name) } else { format!("Delete {} branches?", list.len()) };
         let t = if list.iter().all(|b| b.merged) {

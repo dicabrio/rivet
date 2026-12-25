@@ -113,6 +113,8 @@ impl Rivet {
             "open" => a.act(state::Action::QuickOpen),
             "actions" => a.act(state::Action::QuickActions),
             "branch" => a.branch_form(None),
+            "update" => a.update = Some("9.9.9".into()),
+            "worktree" => a.worktree_form(None),
             "merge" => a.merge_form(None),
             "discard" => a.act(state::Action::DiscardAll),
             x => {

@@ -595,6 +595,7 @@ impl App {
             Sync => self.sync(),
             AddRemote => self.remote_form(None),
             NewBranch => self.branch_form(None),
+            NewWorktree => self.worktree_form(None),
             NewTag => self.tag_form(None),
             CreatePull => self.create_pull(),
             Checkout => self.revision_form(),

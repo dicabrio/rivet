@@ -337,6 +337,96 @@ fn walks_through_a_conflict() {
 }
 
 #[test]
+fn makes_opens_and_removes_worktrees() {
+    let mut h = Hand::new("trees");
+    let root = h.repo().path.clone();
+    assert!(!h.sees("Worktrees"));
+    h.act(Action::NewWorktree);
+    h.write("side/one");
+    h.click("Create Worktree");
+    assert_eq!(h.asks(), "");
+    // The new one opens, with the branch and without the changes of the first.
+    let side = h.repo().path.clone();
+    assert_eq!(side, format!("{root}-side-one"));
+    assert_eq!((h.repo().status.branch.as_deref(), h.repo().status.files.len()), (Some("side/one"), 0));
+    assert!(h.sees("Worktrees"));
+    std::fs::write(Path::new(&side).join("only here.txt"), "x").unwrap();
+    h.click(&format!("Worktree {}", Path::new(&root).file_name().unwrap().to_string_lossy()));
+    assert_eq!(h.repo().path, root);
+    // Checking out a branch that is open elsewhere goes there, and it can't be deleted.
+    h.app.delete_branches(vec!["side/one".into()]);
+    h.settle();
+    assert_eq!(h.asks(), "This branch is in use");
+    h.click("OK");
+    h.app.checkout_branch("side/one");
+    h.settle();
+    assert_eq!(h.repo().path, side);
+    h.app.checkout_branch("main");
+    h.settle();
+    assert_eq!(h.repo().path, root);
+    // A branch that is in use can't be opened twice.
+    h.app.worktree_form(Some("refs/heads/side/one"));
+    h.settle();
+    h.click("Create Worktree");
+    assert_eq!(h.asks(), "New worktree");
+    h.key(Key::Escape);
+    // Work that exists nowhere else is only thrown away on purpose.
+    let w = h.repo().elsewhere("side/one").unwrap().clone();
+    h.app.remove_worktree(&w);
+    h.settle();
+    h.click("Remove");
+    assert!(Path::new(&side).join("only here.txt").exists());
+    h.click("Also throw away 1 file with changes that aren't committed");
+    h.click("Remove");
+    assert_eq!(h.asks(), "");
+    assert!(!Path::new(&side).exists() && h.repo().local("side/one").is_some());
+    assert!(!h.app.store.bookmarks.iter().any(|b| b.path == side));
+    assert!(!h.sees("Worktrees"));
+}
+
+#[test]
+fn worktrees_without_a_branch_locked_or_gone() {
+    let mut h = Hand::new("trees-odd");
+    h.app.worktree_form(None);
+    h.settle();
+    h.click("Without a branch, only to look around");
+    h.click("Create Worktree");
+    let side = h.repo().path.clone();
+    assert_eq!(h.repo().status.branch, None);
+    h.git().write(&["commit", "-q", "--allow-empty", "-m", "loose"]).unwrap();
+    h.app.checkout_branch("main");
+    h.settle();
+    let tree = |h: &Hand| h.repo().refs.worktrees.iter().find(|w| w.path == side).cloned().unwrap();
+    h.app.remove_worktree(&tree(&h));
+    h.settle();
+    assert!(h.sees("Also throw away 1 commit that no branch holds"));
+    h.key(Key::Escape);
+    h.git().write(&["worktree", "lock", &side]).unwrap();
+    h.act(Action::Refresh);
+    h.app.remove_worktree(&tree(&h));
+    assert_eq!(h.asks(), "This worktree is locked");
+    h.settle();
+    h.click("OK");
+    h.git().write(&["worktree", "unlock", &side]).unwrap();
+    std::fs::rename(&side, format!("{side}-moved")).unwrap();
+    h.act(Action::Refresh);
+    assert!(tree(&h).missing);
+    h.app.open_worktree(&tree(&h));
+    assert_eq!(h.asks(), "Worktree not found");
+    h.settle();
+    h.click("OK");
+    // The folder is gone, but its commit would still be lost.
+    h.app.remove_worktree(&tree(&h));
+    h.settle();
+    h.click("Remove");
+    assert_eq!(h.repo().refs.worktrees.len(), 2);
+    h.click("Also throw away 1 commit that no branch holds");
+    h.click("Remove");
+    assert_eq!(h.asks(), "");
+    assert_eq!(h.repo().refs.worktrees.len(), 1);
+}
+
+#[test]
 fn finds_things_quickly() {
     let mut h = Hand::new("find");
     h.act(Action::QuickOpen);
@@ -378,7 +468,14 @@ fn every_screen_draws() {
         h.click(tab);
     }
     h.click("Done");
-    for a in [Action::NewTag, Action::Rebase, Action::Push, Action::Pull, Action::Reset, Action::Compare, Action::Checkout, Action::AddRemote, Action::Clone, Action::SaveStash, Action::DiscardAll] {
+    assert!(!h.sees("Rivet 9.9.9 is available"));
+    h.app.update = Some("9.9.9".into());
+    for m in [Mode::Services, Mode::Repos, Mode::Repo] {
+        h.app.mode = m;
+        h.settle();
+        assert!(h.sees("Rivet 9.9.9 is available"), "{m:?}");
+    }
+    for a in [Action::NewTag, Action::NewWorktree, Action::Rebase, Action::Push, Action::Pull, Action::Reset, Action::Compare, Action::Checkout, Action::AddRemote, Action::Clone, Action::SaveStash, Action::DiscardAll] {
         h.act(a);
         assert_ne!(h.asks(), "", "{a:?}");
         h.key(Key::Escape);

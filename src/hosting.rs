@@ -136,6 +136,21 @@ pub fn projects(token: &str) -> Res<Vec<Project>> {
         .unwrap_or_default())
 }
 
+/// Where a new Rivet can be downloaded.
+pub const DOWNLOAD: &str = "https://github.com/dicabrio/rivet/releases/latest";
+
+/// The version of the latest release, when that is newer than this Rivet. Drafts and pre-releases don't count.
+pub fn new_version() -> Res<Option<String>> {
+    let v = call("GET", "/repos/dicabrio/rivet/releases/latest", None, None)?;
+    Ok(newer(&st(&v["tag_name"]), env!("CARGO_PKG_VERSION")))
+}
+
+fn newer(tag: &str, own: &str) -> Option<String> {
+    let v = tag.trim_start_matches('v');
+    let parts = |s: &str| s.split('.').map(|p| p.parse().ok()).collect::<Option<Vec<u32>>>();
+    (parts(v)? > parts(own)?).then(|| v.to_string())
+}
+
 // The access token lives in the Mac's own keychain, never in Rivet's files.
 
 const ITEM: &str = "Rivet GitHub access";
@@ -186,6 +201,15 @@ pub fn forget_token() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_a_newer_version() {
+        assert_eq!(newer("v0.2.0", "0.1.0").as_deref(), Some("0.2.0"));
+        assert_eq!(newer("v0.10.0", "0.9.1").as_deref(), Some("0.10.0"));
+        for old in ["v0.1.0", "v0.0.9", "nightly", ""] {
+            assert_eq!(newer(old, "0.1.0"), None, "{old}");
+        }
+    }
 
     #[test]
     fn reads_a_pull_request() {

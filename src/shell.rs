@@ -120,6 +120,7 @@ enum Row {
     Remote(usize),
     Far(usize, usize, String, usize),
     Tag(usize),
+    Tree(usize),
     Gap,
 }
 
@@ -174,6 +175,14 @@ fn sidebar(app: &mut App, ui: &mut Ui, later: &mut Later) {
     });
     ui.advance_cursor_after_rect(head);
     TopBottomPanel::bottom("jobs").frame(Frame::new().inner_margin(Margin::symmetric(10, 6))).show_separator_line(false).show_inside(ui, |ui| jobs(app, ui));
+    if let Some(v) = &app.update {
+        TopBottomPanel::bottom("update").frame(Frame::new()).show_inside(ui, |ui| {
+            let res = side_row(ui, Icon::PullDown, &format!("Rivet {v} is available"), false, 0, "");
+            if res.on_hover_text("Open the download page").clicked() {
+                crate::work::open_web(crate::hosting::DOWNLOAD);
+            }
+        });
+    }
     match app.mode {
         Mode::Repo => {
             if let Some(mut r) = app.repo.take() {
@@ -284,6 +293,13 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
             }
             rows.push(Row::Gap);
         };
+        if r.refs.worktrees.iter().any(|w| !w.main) {
+            rows.push(Row::Section("Worktrees", "worktree"));
+            if is_open(f, "sec:Worktrees") {
+                rows.extend((0..r.refs.worktrees.len()).map(Row::Tree));
+            }
+            rows.push(Row::Gap);
+        }
         let pinned = |n: &str| mark.pinned.iter().any(|x| x == n);
         let archived = |n: &str| mark.archived.iter().any(|x| x == n);
         locals(&mut rows, "Pinned", &pinned, false);
@@ -343,6 +359,7 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
                         let mut c = ui.new_child(UiBuilder::new().max_rect(b));
                         let a = match *kind {
                             "branch" => ("New branch", Action::NewBranch),
+                            "worktree" => ("New worktree", Action::NewWorktree),
                             "tag" => ("New tag", Action::NewTag),
                             _ => ("Add a remote", Action::AddRemote),
                         };
@@ -399,6 +416,10 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
                     if b.merged && s.show_merged && room(end) {
                         end = pill(ui, end, y, "Merged", if sel { fg } else { t.purple }, if sel { chip } else { t.purple.gamma_multiply(0.14) }, true, 80.0) - 4.0;
                     }
+                    let tree = r.elsewhere(&b.name);
+                    if tree.is_some() {
+                        end = pill(ui, end, y, "+", fg, chip, true, 20.0) - 4.0;
+                    }
                     let font = if b.head { bold(13.0) } else { sans(13.0) };
                     put(ui, x + 23.0, y, label, font, fg, end - x - 25.0);
                     let _ = dim;
@@ -412,6 +433,9 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
                     if let Some(u) = &b.upstream {
                         tip.push(format!("follows {u}{}", if b.gone { ", which is gone from the server" } else { "" }));
                     }
+                    if let Some(w) = tree {
+                        tip.push(format!("+ is open in the worktree \"{}\"; double-click to go there", w.name()));
+                    }
                     if b.merged {
                         tip.push("- is fully merged".into());
                     }
@@ -421,7 +445,7 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
                     res.clone().on_hover_text(tip.join("\n"));
                     let (b, pin, arc) = (b.clone(), mark.pinned.contains(&b.name), mark.archived.contains(&b.name));
                     let head = r.head_label();
-                    res.context_menu(|ui| branch_menu(ui, &b, &head, pin, arc, later));
+                    res.context_menu(|ui| branch_menu(ui, &b, &head, pin, arc, tree, later));
                 }
                 Row::Remote(ri) => {
                     let (name, url) = (r.refs.remotes[*ri].0.clone(), r.refs.remotes[*ri].1.clone());
@@ -486,6 +510,48 @@ fn refs_list(app: &mut App, r: &mut Repo, ui: &mut Ui, later: &mut Later) {
                         });
                     }
                 }
+                Row::Tree(wi) => {
+                    let w = &r.refs.worktrees[*wi];
+                    let name = w.name();
+                    let (rect, res, fg, _) = row(ui, 28.0, false, true, &format!("Worktree {name}"));
+                    let (x, y) = (rect.min.x + 16.0, rect.center().y);
+                    icon(ui.painter(), pos2(x + 8.0, y), 14.0, Icon::Folder, t.accent);
+                    let what = w.branch.clone().unwrap_or_else(|| nice(&w.hash));
+                    let (label, col) = if w.missing { ("Missing", t.orange) } else { (what.as_str(), fg) };
+                    let end = pill(ui, rect.max.x - 12.0, y, label, col, t.quiet_sel, true, 90.0) - 4.0;
+                    put(ui, x + 23.0, y, &name, if w.here { bold(13.0) } else { sans(13.0) }, fg, end - x - 25.0);
+                    if res.clicked() && !w.here {
+                        let w = w.clone();
+                        then(later, move |a| a.open_worktree(&w));
+                    }
+                    let mut tip = vec![w.path.clone(), if w.branch.is_some() { format!("on {what}") } else { format!("on no branch, at {what}") }];
+                    if w.here {
+                        tip.push("- is the one you see now".into());
+                    }
+                    if w.locked.is_some() {
+                        tip.push("- is locked".into());
+                    }
+                    res.clone().on_hover_text(tip.join("\n"));
+                    res.context_menu(|ui| {
+                        if !w.here && item(ui, "Open") {
+                            let w = w.clone();
+                            then(later, move |a| a.open_worktree(&w));
+                        }
+                        if !w.missing && item(ui, "Show in Finder") {
+                            crate::work::open_outside(&w.path);
+                        }
+                        if item(ui, "Copy path") {
+                            ui.ctx().copy_text(w.path.clone());
+                        }
+                        if !w.here && !w.main {
+                            ui.separator();
+                            if item(ui, "Remove…") {
+                                let w = w.clone();
+                                then(later, move |a| a.remove_worktree(&w));
+                            }
+                        }
+                    });
+                }
                 Row::Tag(ti) => {
                     let n = r.refs.tags[*ti].name.clone();
                     let rev = format!("refs/tags/{n}");
@@ -528,13 +594,23 @@ pub fn item(ui: &mut Ui, label: &str) -> bool {
     hit
 }
 
-pub fn branch_menu(ui: &mut Ui, b: &Branch, head: &str, pinned: bool, archived: bool, later: &mut Later) {
+pub fn branch_menu(ui: &mut Ui, b: &Branch, head: &str, pinned: bool, archived: bool, tree: Option<&Worktree>, later: &mut Later) {
     let n = b.name.clone();
     let rev = format!("refs/heads/{n}");
     if !b.head {
-        if item(ui, "Check out") {
+        if item(ui, if tree.is_some() { "Open its worktree" } else { "Check out" }) {
             let n = n.clone();
             then(later, move |a| a.checkout_branch(&n));
+        }
+        if let Some(w) = tree.filter(|w| !w.main) {
+            if item(ui, "Remove its worktree…") {
+                let w = w.clone();
+                then(later, move |a| a.remove_worktree(&w));
+            }
+        }
+        if tree.is_none() && item(ui, "Check out in a new worktree…") {
+            let v = rev.clone();
+            then(later, move |a| a.worktree_form(Some(&v)));
         }
         if item(ui, &format!("Merge into {head}…")) {
             let v = rev.clone();

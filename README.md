@@ -15,3 +15,12 @@ The app isn't notarized by Apple, so macOS blocks it the first time. Open it onc
 ## Build
 
 `cargo run` starts it, `cargo test` tests it, and `./package.sh` makes the app and its zip in `dist/`.
+
+## Release
+
+1. Raise `version` in `Cargo.toml` and run `cargo test`, which also updates `Cargo.lock`. Commit and push both.
+2. Run `./package.sh`.
+3. Run `gh release create v<version> dist/Rivet-<version>-macos-arm64.zip`.
+
+Rivet asks GitHub for the latest release when it starts and every hour after that. If the number in the tag is
+higher than its own, it shows a link to the download in the sidebar.
